@@ -51,7 +51,10 @@
  #game-screen .upgrade-button{min-height:0;padding:8px;gap:5px}
  #game-screen .upgrade-preview{font-size:11px}
  #game-screen .target-buttons button{min-height:34px;padding:5px 3px}
- #game-screen .battle-status{font-size:10px;min-height:12px;height:auto;white-space:nowrap;margin:0;padding:0 2px}
+ #game-screen .battle-status{font-size:10px;min-height:16px;height:auto;white-space:nowrap;margin:0;padding:0 2px;gap:5px}
+ .wave-intel{gap:3px}
+ .wave-intel-label{font-size:8px;letter-spacing:.04em}
+ .intel-chip{padding:1px 4px;font-size:8px}
  .hud-top .hud-chip .readout-label{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
  .hud-top .hud-chip{gap:2px;padding:2px 4px;border-width:2px;clip-path:none}
  .hud-top .hud-symbol,.hud-top .player-chip .hud-symbol{width:22px;height:22px;flex-basis:22px}

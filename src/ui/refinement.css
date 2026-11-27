@@ -150,3 +150,18 @@
 /* Per-unit combat totals stay with the selected weapon, never over the map. */
 #game-screen .tower-sidebar .weapon-stat-list.combat-overview{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:9px}
 #game-screen .tower-sidebar .combat-overview [data-stat="dmg-dealt"] strong{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+
+/* SimGrammar: Crossfire synergy badge, next-wave enemy intel chips, and leak causal summary. */
+#game-screen .battle-status{display:flex;align-items:center;gap:8px;min-width:0}
+#game-screen .battle-status #battle-message{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wave-intel{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;overflow:hidden}
+.wave-intel-label{font:700 9px/1 "Courier New",monospace;letter-spacing:.08em;color:#b7c4ac;white-space:nowrap;flex-shrink:0}
+.intel-chip{display:inline-flex;align-items:center;padding:2px 6px;border-radius:2px;font:700 9px/1.1 "Trebuchet MS",sans-serif;letter-spacing:.04em;white-space:nowrap;border:1px solid #6b7b6c;background:#1e2c26;color:#dce8dc;flex-shrink:0}
+.intel-chip.trait-boss{border-color:#c87be0;background:#362040;color:#f2c8ff}
+.intel-chip.trait-flying{border-color:#a9c487;background:#293622;color:#e2f2c4}
+.intel-chip.trait-shielded{border-color:#62b6ee;background:#182f42;color:#bfe5ff}
+.intel-chip.trait-armored{border-color:#e6a947;background:#3b2d18;color:#ffdfa0}
+.intel-chip.trait-fast{border-color:#ff8c66;background:#3d241c;color:#ffd0be}
+.intel-chip.trait-standard{border-color:#6ea88b;background:#1c3129;color:#c7ecd7}
+.tower-sidebar .synergy-badge{grid-column:1/-1;display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid #6bd6a877;border-radius:3px;background:linear-gradient(120deg,#1e3b30,#162a24);color:#9bf5cb;font:700 10px/1.2 "Trebuchet MS",sans-serif;letter-spacing:.02em}
+.leak-analysis{padding:8px 10px;border:1px solid #d99b5677;border-left:3px solid #f0b75e;border-radius:3px;background:#2d2418cc;color:#f3dfc0;font:11px/1.45 "Trebuchet MS",sans-serif;text-align:left}

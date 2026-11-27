@@ -15,6 +15,7 @@ const ui = {
   missionBriefing: document.querySelector("#mission-briefing"),
   towerActions: document.querySelector("#tower-actions"),
   battleMessage: document.querySelector("#battle-message"),
+  waveIntel: document.querySelector("#wave-intel"),
   soundButton: document.querySelector("#sound-button"),
   resultStars: document.querySelector("#result-stars"),
   resultRewards: document.querySelector("#result-rewards"),

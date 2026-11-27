@@ -1,5 +1,6 @@
 import { skillRank, skillTree } from '../data/skills.js';
 import { applyArsenal } from '../data/arsenal.js';
+import { applyCrossfireSynergy } from './synergy.js';
 
 export function applySkillBonuses(weapon, profile) {
   const next = applyArsenal(weapon, profile);
@@ -19,6 +20,7 @@ export function refreshTowerSkillBonuses(towers,weapons,profile) {
     t.weapon=applyTowerUpgrades(w,t);t.range=t.weapon.range;t.ammo=Math.min(t.ammo,t.weapon.capacity);
   });
   applySupportBuffs(towers);
+  applyCrossfireSynergy(towers);
 }
 export function applySupportBuffs(towers){
  for(const tower of towers){

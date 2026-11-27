@@ -1,4 +1,5 @@
 import {setMissileAim,updateTacticalDefense,drawTacticalDefense,producePathMines} from './systems/tacticalDefense.js';
+import {CROSSFIRE_RATE_BONUS,crossfirePartnersAt,nextWaveForecast,createLeakTracker,recordLeak,analyzeLeaks} from './systems/synergy.js';
 import {weaponRangeCells,rangePerimeter} from './systems/rangeGeometry.js';
 import {createMobileBattlefield} from './ui/mobileBattlefield.js';
 import {currentWave,endlessWave,beginFreeplay} from './systems/endless.js';
@@ -320,6 +321,7 @@ export function createInitialState(level, profile, canvas) {
     phase: "prepare",
     waveLeaks: 0,
     leaks: 0,
+    leaksByTrait: createLeakTracker(),
     runXp: 0,
     clearedObstacles: 0,
     selectedObstacle: null,
@@ -506,6 +508,7 @@ function updateEnemies(state, dt) {
     state.lives -= enemy.damage;
     state.waveLeaks += enemy.damage;
     state.leaks += 1;
+    recordLeak(state.leaksByTrait, enemy);
     notify(state, `Breach! −${enemy.damage} lives. Cover the exit or upgrade your defense.`);
   }
   state.enemies = [...state.enemies.filter((item) => !item.reachedEnd), ...births];
@@ -1156,6 +1159,40 @@ function drawGame(ctx, state, assets) {
       drawTower(ctx, { weapon: selected, x, y, tile: board.tile, angle: state.buildAngle,
         platform: tileSets.water.has(key) ? PONTOON_COST : 0 }, assets);
       ctx.restore();
+      const crossfirePartners = canPlace ? crossfirePartnersAt(state.towers, state.hoverTile.row, state.hoverTile.col, selected) : [];
+      if (crossfirePartners.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(126, 242, 194, 0.85)";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 4]);
+        for (const partner of crossfirePartners) {
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(partner.x, partner.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        for (const partner of crossfirePartners) {
+          ctx.beginPath();
+          ctx.arc(partner.x, partner.y, Math.min(31, board.tile * 0.42), 0, TWO_PI);
+          ctx.stroke();
+        }
+        const badgeText = `Crossfire +${Math.round(CROSSFIRE_RATE_BONUS * 100)}%`;
+        ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
+        const badgeW = ctx.measureText(badgeText).width + 16;
+        const badgeH = 22;
+        const badgeX = clamp(x - badgeW / 2, board.x + 4, board.x + board.w - badgeW - 4);
+        const badgeY = Math.max(board.y + 4, y - board.tile * 0.62 - badgeH / 2);
+        ctx.fillStyle = "rgba(16, 36, 30, 0.94)";
+        ctx.strokeStyle = "#7ef2c2";
+        ctx.lineWidth = 1.5;
+        drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 4);
+        ctx.fillStyle = "#b4fce0";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5);
+        ctx.restore();
+      }
     }
   }
 
@@ -1207,6 +1244,13 @@ function drawGame(ctx, state, assets) {
     if(inspectedTower.weapon.support){
       ctx.save();ctx.strokeStyle='#e0bf7466';ctx.lineWidth=2;
       for(const ally of state.towers.filter(t=>!t.weapon.support&&distance(t,inspectedTower)<=inspectedTower.range)){ctx.beginPath();ctx.moveTo(inspectedTower.x,inspectedTower.y);ctx.lineTo(ally.x,ally.y);ctx.stroke();ctx.beginPath();ctx.arc(ally.x,ally.y,31,0,TWO_PI);ctx.stroke();}ctx.restore();
+    }
+    if(inspectedTower.crossfire?.active){
+      ctx.save();ctx.strokeStyle='rgba(126, 242, 194, 0.72)';ctx.lineWidth=2;ctx.setLineDash([5,4]);
+      for(const partner of state.towers.filter(t=>inspectedTower.crossfire.partnerIds.includes(t.id))){ctx.beginPath();ctx.moveTo(inspectedTower.x,inspectedTower.y);ctx.lineTo(partner.x,partner.y);ctx.stroke();}
+      ctx.setLineDash([]);
+      for(const partner of state.towers.filter(t=>inspectedTower.crossfire.partnerIds.includes(t.id))){ctx.beginPath();ctx.arc(partner.x,partner.y,29,0,TWO_PI);ctx.stroke();}
+      ctx.restore();
     }
     drawPlacementIndicator(ctx, board, inspectedTower.row, inspectedTower.col, true);
   }
@@ -1421,13 +1465,22 @@ export function createGame({ ui, levels }) {
     document.getElementById("hud-skill-points").textContent = `${profile.skillPoints} SP`;
     ui.playerXpBar.style.setProperty("--xp-progress", `${Math.round((profile.xp / xpNeeded(profile.level)) * 100)}%`);
     ui.missionValue.textContent = missionLabel(state.level);
+    const forecast = nextWaveForecast(state);
     for (const [element, current, total, label] of [
       [ui.waveValue, state.freeplay?state.endlessRound:Math.min(state.waveIndex + 1,state.level.waves.length),state.freeplay?"∞":state.level.waves.length, "Wave"],
       [ui.killsValue, state.kills, state.totalEnemies, "Eliminated"],
     ]) {
       element.querySelector("[data-count-current]").textContent = current;
       element.querySelector("[data-count-total]").textContent = total;
-      element.closest(".hud-chip").title = `${label}: ${current} of ${total}`;
+      element.closest(".hud-chip").title = label === "Wave" && forecast?.summary ? `${label}: ${current} of ${total} · ${forecast.label}: ${forecast.summary}` : `${label}: ${current} of ${total}`;
+    }
+    if (ui.waveIntel) {
+      setMarkup(
+        ui.waveIntel,
+        forecast && !state.result
+          ? `<span class="wave-intel-label">${forecast.label}</span>${forecast.traits.map((trait) => `<span class="intel-chip trait-${trait.key}" title="${trait.hint}">${trait.label}</span>`).join("")}`
+          : "",
+      );
     }
     const waveTrack = document.getElementById("hud-wave-track");
     if (waveTrack.childElementCount !== state.level.waves.length) {
@@ -1538,7 +1591,8 @@ export function createGame({ ui, levels }) {
     if (tower) {
       ui.towerSidebarTitle.textContent = tower.weapon.name;
       const overview = tower.weapon.economic?[["Earned",`$${tower.cashGenerated||0}`],["Payout",`$${tower.weapon.income}`],["Wave cap",`${tower.payouts||0}/${tower.weapon.payoutLimit}`]]:tower.weapon.support?[["Radius",tower.range],["Allies",state.towers.filter(t=>!t.weapon.support&&distance(t,tower)<=tower.range).length],["Damage boost",`+${Math.round((tower.weapon.auraDamage||0)*100)}%`]]:[["Damage",tower.weapon.directDamage.toLocaleString("en-US")],["Range",tower.weapon.minelayer?"8 SQMs":tower.range],["Kills",tower.kills||0],["Dmg dealt",Math.floor(tower.damageDealt||0).toLocaleString("en-US")]];
-      setMarkup(ui.towerStatList,overview.map(([label,value])=>`<div class="weapon-stat-row" data-stat="${label.toLowerCase().replaceAll(' ','-')}"><span>${label}</span><strong>${value}</strong></div>`).join(''));
+      const synergyMarkup = tower.crossfire?.active ? `<div class="synergy-badge" data-synergy="crossfire">⚡ Crossfire Synergy (+${Math.round(tower.crossfire.rateBonus * 100)}% fire rate)</div>` : "";
+      setMarkup(ui.towerStatList,overview.map(([label,value])=>`<div class="weapon-stat-row" data-stat="${label.toLowerCase().replaceAll(' ','-')}"><span>${label}</span><strong>${value}</strong></div>`).join('') + synergyMarkup);
       // Keep controls mounted for the selected tower, including when gold/ammo changes
       // between pointerdown and pointerup. Only patch their text and availability.
       const paths = towerUpgradePathsFor(tower.weapon.key);
@@ -1582,7 +1636,8 @@ export function createGame({ ui, levels }) {
         button.classList.toggle("needs-gold", !branchMaxed && !limitReached && state.gold < cost);
         button.querySelectorAll("[data-rank]").forEach(pip => pip.classList.toggle("filled", Number(pip.dataset.rank) < rank));
         const next = applyTowerUpgrades(effectiveWeaponByKey(tower.weapon.key), { ...tower, upgrades: { ...tower.upgrades, [path.key]: rank + 1 } });
-        if(!tower.weapon.support&&tower.aura){next.directDamage=Math.round(next.directDamage*(1+tower.aura.damage));next.atkSpeed=Number((next.atkSpeed*(1+tower.aura.boost)).toFixed(2));next.range=Math.round(next.range*(1+tower.aura.boost));}
+        if(!tower.weapon.support&&tower.aura){next.directDamage=Math.round(next.directDamage*(1+tower.aura.damage));next.atkSpeed=Number((next.atkSpeed*(1+tower.aura.boost)).toFixed(2));next.range=Math.round(next.range*(tower.weapon.minelayer?1:1+tower.aura.boost));}
+        if(tower.crossfire?.active){next.atkSpeed=Number((next.atkSpeed*(1+tower.crossfire.rateBonus)).toFixed(2));}
         const preview = branchMaxed || limitReached ? path.detail : upgradePreview(tower.weapon,next,path.key);
         setMarkup(button.querySelector("[data-preview]"),preview.split(' · ').map(part=>`<span>${part.replace(/→ (.*)/,'→ <b>$1</b>')}</span>`).join(''));
         button.querySelector("[data-upgrade-status]").textContent = branchMaxed ? "Fully upgraded" : limitReached ? "Tower limit reached" : state.gold < cost ? `Need $${cost - state.gold} more` : "Upgrade";
@@ -1798,7 +1853,9 @@ export function createGame({ ui, levels }) {
     ui.resultTitle.textContent = state.freeplay ? "Free play complete" : won ? (state.level.stage === 6 ? "Sector secured" : "Mission complete") : "Regroup. Rebuild. Return.";
     ui.resultStars.textContent = won ? "★".repeat(state.reward.stars) + "☆".repeat(3 - state.reward.stars) : "↻";
     ui.resultCopy.textContent = won ? `${state.level.name} · ${state.lives}/${state.level.lives} lives protected.` : `${state.level.name} · ${state.waveIndex} waves completed. Your earned XP is safe.`;
-    ui.resultRewards.innerHTML = `${state.reward?.unlockedClasses?.map(key=>`<div class="next-discovery">NEW WEAPON TYPE / <strong>${weapons.find(w=>w.key===key).name}</strong><br>${loadoutKeys(profile).includes(key)?"Added to your loadout.":"Available in Change loadout."}</div>`).join('')||''}${state.reward?.slotsGained?`<div class="next-discovery">+${state.reward.slotsGained} LOADOUT SLOT${state.reward.slotsGained>1?'S':''}</div>`:""}<span>${state.kills} kills recorded · ${loadoutCapacity(profile)}/${MAX_LOADOUT_SLOTS} category slots</span><strong>+${state.runXp} XP earned</strong><span>Commander Lv ${profile.level} · ${profile.skillPoints} SP available</span>${state.reward?.firstClear ? `<span>First-clear bonus included: +${state.level.firstClearXp} XP</span>` : ""}<p>${won ? "Replay for more stars, or advance to the next mission." : "Try crossfire at bends, upgrade key towers, and spend your skill points."}</p><span>${nextArsenalUnlock(profile)}</span>`;
+    const leakReport = (!won || state.lives < state.level.lives) ? analyzeLeaks(state.leaksByTrait) : null;
+    const leakMarkup = leakReport ? `<div class="leak-analysis" id="result-leak-analysis">${leakReport.summary}</div>` : "";
+    ui.resultRewards.innerHTML = `${state.reward?.unlockedClasses?.map(key=>`<div class="next-discovery">NEW WEAPON TYPE / <strong>${weapons.find(w=>w.key===key).name}</strong><br>${loadoutKeys(profile).includes(key)?"Added to your loadout.":"Available in Change loadout."}</div>`).join('')||''}${state.reward?.slotsGained?`<div class="next-discovery">+${state.reward.slotsGained} LOADOUT SLOT${state.reward.slotsGained>1?'S':''}</div>`:""}${leakMarkup}<span>${state.kills} kills recorded · ${loadoutCapacity(profile)}/${MAX_LOADOUT_SLOTS} category slots</span><strong>+${state.runXp} XP earned</strong><span>Commander Lv ${profile.level} · ${profile.skillPoints} SP available</span>${state.reward?.firstClear ? `<span>First-clear bonus included: +${state.level.firstClearXp} XP</span>` : ""}${leakReport && !won ? "" : `<p>${won ? "Replay for more stars, or advance to the next mission." : "Try crossfire at bends, upgrade key towers, and spend your skill points."}</p>`}<span>${nextArsenalUnlock(profile)}</span>`;
     document.getElementById("result-freeplay-button").classList.toggle("hidden",!won||state.freeplay);
     ui.resultNextButton.classList.toggle("hidden", !won || levels.indexOf(state.level) === levels.length - 1);
     ui.resultSkillsButton.textContent = `Commander skills · ${profile.skillPoints} SP`;
@@ -2134,6 +2191,9 @@ export function createGame({ ui, levels }) {
     pads: state?.level.pads,
     selectedObstacle: state?.selectedObstacle,
     nextWave: state ? wavePreview() : null,
+    waveIntel: state ? nextWaveForecast(state) : null,
+    leaksByTrait: state?.leaksByTrait || null,
+    leakAnalysis: state ? analyzeLeaks(state.leaksByTrait) : null,
     selectedLevel: selectedLevel?.id,
     selectedMission: selectedLevel ? missionLabel(selectedLevel) : null,
     level: state?.level?.id,
@@ -2179,7 +2239,7 @@ export function createGame({ ui, levels }) {
       pelletCount: tower.weapon.pelletCount,
       slowStrength: tower.weapon.slowStrength,
       slowDuration: tower.weapon.slow,
-      impactPoint:tower.impactPoint,cashGenerated:tower.cashGenerated,payouts:tower.payouts,minesProduced:tower.minesProduced,gasActive:tower.gasActive,gasVisual:tower.gasVisual,angle:tower.angle,aura:tower.aura,kills:tower.kills,damageDealt:tower.damageDealt,pierce:tower.weapon.pierce,
+      impactPoint:tower.impactPoint,cashGenerated:tower.cashGenerated,payouts:tower.payouts,minesProduced:tower.minesProduced,gasActive:tower.gasActive,gasVisual:tower.gasVisual,angle:tower.angle,aura:tower.aura,crossfire:tower.crossfire||null,kills:tower.kills,damageDealt:tower.damageDealt,pierce:tower.weapon.pierce,
       upgrades: tower.upgrades,
       invested: tower.invested,
       targeting: tower.targeting,
