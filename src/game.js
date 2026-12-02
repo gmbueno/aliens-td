@@ -1354,6 +1354,23 @@ export function createGame({ ui, levels }) {
   let selectedSector = selectedLevel.sector;
   let state = null;
   let lastTime = performance.now();
+  let pausedBeforeCommandMenu = false;
+  const dialogOpeners = new WeakMap();
+
+  function showDialog(dialog, initialFocus, opener) {
+    dialogOpeners.set(dialog, opener);
+    dialog.classList.remove("hidden");
+    initialFocus.focus();
+  }
+
+  function hideDialog(dialog, fallback) {
+    dialog.classList.add("hidden");
+    const opener = dialogOpeners.get(dialog);
+    dialogOpeners.delete(dialog);
+    const canRestore = opener?.getClientRects().length && !opener.closest("[inert]") && !opener.matches(":disabled");
+    (canRestore ? opener : fallback).focus({ preventScroll: true });
+    return canRestore ? opener : fallback;
+  }
 
   const sectorNames = ["The Outpost", "Frozen Frontier", "Heart of the Hive"];
   const biomeColors = { outpost: "#e9ab64", frost: "#72d9ee", hive: "#c4e97a" };
@@ -1711,7 +1728,7 @@ export function createGame({ ui, levels }) {
     });
   }
 
-  function openWeaponInfo(weapon) {
+  function openWeaponInfo(weapon, opener) {
     if (state) {
       state.wasPausedBeforeWeaponInfo = state.isPaused;
       state.isPaused = true;
@@ -1730,17 +1747,16 @@ export function createGame({ ui, levels }) {
     ui.weaponEquipButton.textContent = `Build · $${weapon.price}`;
     ui.weaponEquipButton.dataset.weaponKey = weapon.key;
     ui.weaponDestroyButton.classList.add("hidden");
-    ui.weaponInfoModal.classList.remove("hidden");
-    ui.weaponInfoCloseButton.focus();
+    showDialog(ui.weaponInfoModal, ui.weaponInfoCloseButton, opener);
     syncHud();
   }
 
   function closeWeaponInfo() {
-    ui.weaponInfoModal.classList.add("hidden");
     if (state) {
       state.isPaused = state.wasPausedBeforeWeaponInfo;
       syncHud();
     }
+    return hideDialog(ui.weaponInfoModal, ui.playPauseButton);
   }
 
   let arsenalClass = 'handgun';
@@ -1755,23 +1771,27 @@ export function createGame({ ui, levels }) {
     document.getElementById('arsenal-restart-button').disabled=Boolean(state&&deploymentConfig(state.arsenalProfile)===deploymentConfig(profile));
     ui.arsenalGoal.textContent = `COMMANDER LV ${profile.level} / ${nextArsenalUnlock(profile)}`;
   }
-  function openArsenal() {
+  function openArsenal(opener) {
     if(state) { state.wasPausedBeforeArsenal=state.isPaused; state.isPaused=true; }
     profile.onboarding.seenWeapons=weapons.filter(w=>classUnlocked(profile,w.key)).map(w=>w.key);saveProfile(profile);
-    syncArsenal(); ui.arsenalModal.classList.remove('hidden'); ui.arsenalCloseButton.focus(); syncHud();
+    syncArsenal();
+    showDialog(ui.arsenalModal, ui.arsenalCloseButton, opener);
+    syncHud();
   }
   function closeArsenal() {
-    ui.arsenalModal.classList.add('hidden');
     if(state) {state.isPaused=state.wasPausedBeforeArsenal; syncHud();} else syncMenu();
-    (state?(state.result?ui.resultArsenalButton:document.getElementById("field-loadout-button")):ui.menuArsenalButton).focus();
+    hideDialog(ui.arsenalModal, state ? (state.result ? ui.resultArsenalButton : ui.playPauseButton) : ui.menuArsenalButton);
   }
-  document.getElementById('field-power-button').addEventListener('click',()=>{openArsenal();document.getElementById('power-picker').scrollIntoView({block:'center'});});
+  document.getElementById('field-power-button').addEventListener('click', event => {
+    openArsenal(event.currentTarget);
+    document.getElementById('power-picker').querySelector('[data-choose-power].selected')?.focus();
+  });
   document.getElementById('power-picker').addEventListener('click',event=>{const slot=event.target.closest('[data-power-slot]');if(slot){powerSlot=Number(slot.dataset.powerSlot);syncArsenal();return;}const key=event.target.closest('[data-choose-power]')?.dataset.choosePower;if(!equipPower(profile,key,powerSlot))return;saveProfile(profile);syncArsenal();});
-  document.getElementById('field-loadout-button').addEventListener('click',openArsenal);
-  document.getElementById('weapon-customize-button').addEventListener('click',event=>{arsenalClass=event.currentTarget.dataset.customizeWeapon;ui.arsenalContent.dataset.slot=Math.max(0,loadoutKeys(profile).indexOf(arsenalClass));closeWeaponInfo();openArsenal();});
+  document.getElementById('field-loadout-button').addEventListener('click', event => openArsenal(event.currentTarget));
+  document.getElementById('weapon-customize-button').addEventListener('click',event=>{arsenalClass=event.currentTarget.dataset.customizeWeapon;ui.arsenalContent.dataset.slot=Math.max(0,loadoutKeys(profile).indexOf(arsenalClass));openArsenal(closeWeaponInfo());});
   document.getElementById('arsenal-restart-button').addEventListener('click',()=>{if(state&&!state.result)startLevel(state.level);});
-  ui.menuArsenalButton.addEventListener('click',openArsenal);
-  ui.resultArsenalButton.addEventListener('click',openArsenal);
+  ui.menuArsenalButton.addEventListener('click', event => openArsenal(event.currentTarget));
+  ui.resultArsenalButton.addEventListener('click', event => openArsenal(event.currentTarget));
   ui.arsenalCloseButton.addEventListener('click',closeArsenal);
   ui.arsenalModal.addEventListener('click',event=>{if(event.target===ui.arsenalModal)closeArsenal();});
   ui.arsenalContent.addEventListener('click',event=>{
@@ -1783,24 +1803,23 @@ export function createGame({ ui, levels }) {
 
   function syncDoctrine(key){ui.allowSkillRefund=!state||Boolean(state.result);renderSkillTree(ui,profile,key);}
 
-  function openSkillTree() {
+  function openSkillTree(opener) {
     if (state) {
       state.wasPausedBeforeSkillTree = state.isPaused;
       state.isPaused = true;
     }
     syncDoctrine();
-    ui.skillTreeModal.classList.remove("hidden");
-    ui.skillTreeCloseButton.focus();
+    showDialog(ui.skillTreeModal, ui.skillTreeCloseButton, opener);
     syncHud();
   }
 
   function closeSkillTree() {
-    ui.skillTreeModal.classList.add("hidden");
     if (!state) syncMenu();
     if (state) {
       state.isPaused = state.wasPausedBeforeSkillTree;
       syncHud();
     }
+    hideDialog(ui.skillTreeModal, state ? (state.result ? ui.resultSkillsButton : ui.playerLevelButton) : ui.menuSkillsButton);
   }
 
   function startLevel(level) {
@@ -1821,6 +1840,7 @@ export function createGame({ ui, levels }) {
     renderAbilityBar();
     renderWeaponBar();
     syncHud();
+    ui.gameScreen.focus({ preventScroll: true });
   }
 
   function openMenu() {
@@ -1834,6 +1854,7 @@ export function createGame({ ui, levels }) {
     ui.pauseModal.classList.add("hidden");
     ui.resultModal.classList.add("hidden");
     syncMenu();
+    ui.menuPlayButton.focus();
   }
 
   function tryPlaceTower(row, col) {
@@ -1866,19 +1887,29 @@ export function createGame({ ui, levels }) {
   ui.levelGrid.addEventListener("click", (event) => {
     const button = event.target.closest("[data-level-id]");
     if (!button) return;
+    const restoreFocus = button === document.activeElement;
     selectedLevel = levels.find((level) => level.id === button.dataset.levelId);
     syncMenu();
+    if (restoreFocus) ui.levelGrid.querySelector(`[data-level-id="${selectedLevel.id}"]`)?.focus({ preventScroll: true });
   });
 
-  document.getElementById('result-freeplay-button').addEventListener('click',()=>{if(beginFreeplay(state)){renderWeaponBar();renderAbilityBar();ui.resultModal.classList.add('hidden');syncHud();}});
+  document.getElementById('result-freeplay-button').addEventListener('click', () => {
+    if (!beginFreeplay(state)) return;
+    renderWeaponBar();
+    renderAbilityBar();
+    ui.resultModal.classList.add('hidden');
+    syncHud();
+    ui.gameScreen.focus({ preventScroll: true });
+  });
   ui.menuPlayButton.addEventListener("click", () => startLevel(selectedLevel));
 
   ui.weaponBar.addEventListener("click", (event) => {
-    if(event.target.closest('[data-open-loadout]')){openArsenal();return;}
+    const loadoutButton = event.target.closest('[data-open-loadout]');
+    if (loadoutButton) { openArsenal(loadoutButton); return; }
     const infoButton = event.target.closest("[data-info-weapon-key]");
     if (infoButton) {
       const weapon = weapons.find((item) => item.key === infoButton.dataset.infoWeaponKey);
-      if (weapon) openWeaponInfo(weapon);
+      if (weapon) openWeaponInfo(weapon, infoButton);
       return;
     }
     const card = event.target.closest("[data-weapon-key]");
@@ -1893,7 +1924,8 @@ export function createGame({ ui, levels }) {
   });
 
   ui.abilityBar.addEventListener("click", (event) => {
-    if(event.target.closest("[data-open-doctrine]")){openSkillTree();return;}
+    const doctrineButton = event.target.closest('[data-open-doctrine]');
+    if (doctrineButton) { openSkillTree(doctrineButton); return; }
     const button = event.target.closest("[data-active-key]");
     if (!button || button.disabled || !state) return;
     const ability = activeAbilities.find((item) => item.key === button.dataset.activeKey);
@@ -1913,7 +1945,7 @@ export function createGame({ ui, levels }) {
     if (event.target === ui.weaponInfoModal) closeWeaponInfo();
   });
 
-  ui.playerLevelButton.addEventListener("click", openSkillTree);
+  ui.playerLevelButton.addEventListener("click", event => openSkillTree(event.currentTarget));
   ui.skillTreeCloseButton.addEventListener("click", closeSkillTree);
   ui.skillTreeModal.addEventListener("click", (event) => {
     if (event.target === ui.skillTreeModal) closeSkillTree();
@@ -2048,17 +2080,19 @@ export function createGame({ ui, levels }) {
     syncHud();
   });
 
-  ui.gearButton.addEventListener("click", () => {
+  ui.gearButton.addEventListener("click", event => {
     if (!state) return;
+    pausedBeforeCommandMenu = state.isPaused;
     state.isPaused = true;
-    ui.pauseModal.classList.remove("hidden");
+    showDialog(ui.pauseModal, ui.resumeButton, event.currentTarget);
     syncHud();
   });
-  ui.resumeButton.addEventListener("click", () => {
-    state.isPaused = false;
-    ui.pauseModal.classList.add("hidden");
+  function closeCommandMenu(resume) {
+    state.isPaused = resume ? false : pausedBeforeCommandMenu;
+    hideDialog(ui.pauseModal, ui.gearButton);
     syncHud();
-  });
+  }
+  ui.resumeButton.addEventListener("click", () => closeCommandMenu(true));
   ui.restartButton.addEventListener("click", () => startLevel(state.level));
   ui.changeLevelButton.addEventListener("click", openMenu);
   ui.resultRestartButton.addEventListener("click", () => startLevel(state.level));
@@ -2067,12 +2101,14 @@ export function createGame({ ui, levels }) {
   ui.sectorTabs.addEventListener("click", event => {
     const button = event.target.closest("[data-sector]");
     if (!button) return;
+    const restoreFocus = button === document.activeElement;
     selectedSector = Number(button.dataset.sector);
     selectedLevel = levels.find(level => level.sector === selectedSector && !profile.missions[level.id]?.clears) || levels.find(level => level.sector === selectedSector);
     syncMenu();
+    if (restoreFocus) ui.sectorTabs.querySelector(`[data-sector="${selectedSector}"]`)?.focus({ preventScroll: true });
   });
-  ui.menuSkillsButton.addEventListener("click", openSkillTree);
-  ui.resultSkillsButton.addEventListener("click", openSkillTree);
+  ui.menuSkillsButton.addEventListener("click", event => openSkillTree(event.currentTarget));
+  ui.resultSkillsButton.addEventListener("click", event => openSkillTree(event.currentTarget));
   ui.resultNextButton.addEventListener("click", () => {
     const next = levels[levels.indexOf(state.level) + 1];
     if (next) startLevel(next);
@@ -2118,13 +2154,8 @@ export function createGame({ ui, levels }) {
     if (button.dataset.clear) clearObstacle(state, state.selectedObstacle);
     syncHud();
   });
-  ui.weaponBar.addEventListener("keydown", event => {
-    if ((event.key === "Enter" || event.key === " ") && event.target.matches("button")) event.stopPropagation();
-  });
-  ui.towerActions.addEventListener("keydown", event => {
-    if ((event.key === "Enter" || event.key === " ") && event.target.matches("button")) event.stopPropagation();
-  });
   document.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const modal = [...document.querySelectorAll(".modal-backdrop:not(.hidden)")].at(-1);
     if (modal) {
       if (event.key === "Tab") {
@@ -2137,7 +2168,7 @@ export function createGame({ ui, levels }) {
         if (modal === ui.arsenalModal) closeArsenal();
         else if (modal === ui.skillTreeModal) closeSkillTree();
         else if (modal === ui.weaponInfoModal) closeWeaponInfo();
-        else if (modal === ui.pauseModal) ui.resumeButton.click();
+        else if (modal === ui.pauseModal) closeCommandMenu(false);
       }
       return;
     }
@@ -2154,7 +2185,7 @@ export function createGame({ ui, levels }) {
       syncHud();
     }
     if (/^[0-9]$/.test(event.key)) ui.weaponBar.querySelectorAll(".weapon-card")[event.key==='0'?9:Number(event.key)-1]?.click();
-    if (event.code === "Space") {
+    if (event.code === "Space" && !event.target.closest("button, summary, [role='button']")) {
       event.preventDefault();
       ui.playPauseButton.click();
     }

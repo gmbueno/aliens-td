@@ -56,7 +56,70 @@ async function verifyCounters(page) {
   assert.deepEqual(bounds, [], `HUD overflow at ${page.viewportSize().width}px`);
 }
 
+async function verifyKeyboardControls(page) {
+  const focused = selector => page.locator(selector).evaluate(el => document.activeElement === el);
+  const activate = async (selector, key = 'Space') => {
+    await page.locator(selector).focus();
+    await page.keyboard.press(key);
+  };
+
+  assert.ok(await focused('#game-screen'), 'Deploy puts focus in the battlefield');
+  await page.keyboard.press('Space');
+  assert.equal((await read(page)).paused, true, 'Space in the battlefield pauses the mission');
+  await activate('#speed-toggle-button');
+  assert.equal((await read(page)).gameSpeed, 2, 'Space activates the focused speed button');
+  assert.equal((await read(page)).paused, true);
+
+  await activate('#gear-button');
+  assert.ok(await focused('#resume-button'), 'Command menu focuses its first action');
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await focused('#pause-modal summary'), 'Tab stays inside the dialog');
+  await page.keyboard.press('Tab');
+  assert.ok(await focused('#resume-button'));
+  await page.screenshot({path:`${out}/keyboard-command-menu.png`,fullPage:true});
+  await page.keyboard.press('Escape');
+  assert.ok(await focused('#gear-button'));
+  const paused = await read(page);
+  await advance(page, 1000);
+  assert.equal((await read(page)).waveDelay, paused.waveDelay, 'Closing the menu preserves a manual pause');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  assert.equal((await read(page)).paused, false, 'Resume explicitly continues play');
+  assert.ok(await focused('#gear-button'));
+
+  for (const [opener, destination] of [
+    ['#player-level-button', '#skill-tree-close-button'],
+    ['#field-loadout-button', '#arsenal-close-button'],
+    ['#field-power-button', '[data-choose-power].selected'],
+    ['[data-info-weapon-key="handgun"]', '#weapon-info-close-button'],
+  ]) {
+    await activate(opener);
+    assert.ok(await focused(destination), `Focus enters the dialog opened by ${opener}`);
+    await page.keyboard.press('Escape');
+    assert.ok(await focused(opener), `Focus returns to ${opener}`);
+    assert.equal((await read(page)).paused, false);
+  }
+  await activate('[data-info-weapon-key="handgun"]');
+  await activate('#weapon-customize-button');
+  await page.keyboard.press('Escape');
+  assert.ok(await focused('[data-info-weapon-key="handgun"]'), 'Loadout reached from weapon info returns to the original control');
+
+  await page.keyboard.press('Control+2');
+  assert.equal((await read(page)).selectedWeapon, null, 'Browser shortcuts do not select weapons');
+  await activate('#gear-button');
+  await activate('#change-level-button');
+  assert.ok(await focused('#menu-play-button'));
+  await activate('[data-sector="2"]', 'Enter');
+  assert.ok(await focused('[data-sector="2"]'));
+  await activate('[data-level-id="level_8"]', 'Enter');
+  assert.ok(await focused('[data-level-id="level_8"]'), 'Selecting a mission keeps focus on its card');
+  assert.equal((await read(page)).selectedLevel, 'level_8');
+}
+
 try {
+  const keyboard = await pageFor({width:1280,height:720});
+  await verifyKeyboardControls(keyboard);
+  await keyboard.context().close();
   for (const viewport of [{width:320,height:844},{width:390,height:844},{width:768,height:1024},
     {width:667,height:375},{width:844,height:390},{width:960,height:720},{width:1024,height:768},{width:1280,height:720},{width:1920,height:1080}]) {
     const page = await pageFor(viewport);
@@ -136,5 +199,5 @@ try {
   await damaged.screenshot({path:`${out}/hud-critical.png`,fullPage:true});
   await damaged.context().close();
   assert.deepEqual(errors,[]);
-  console.log('PASS: HUD counters match gameplay, alpha sprites, 9 viewport sizes, no clipped labels, responsive armory, accessible controls, held clicks, kills/credits updates, wave segments and critical integrity.');
+  console.log('PASS: HUD counters match gameplay, alpha sprites, 9 viewport sizes, no clipped labels, responsive armory, keyboard activation and dialog focus, held clicks, kills/credits updates, wave segments and critical integrity.');
 } finally {await browser.close();}
